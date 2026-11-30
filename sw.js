@@ -1,10 +1,10 @@
 /* =========================================================================
-   sw.js — Service Worker de GeoConsciente
-   Tema 6.3 · PWA · Juan Jose Diaz Barroso
-   Precachea el App Shell (incluye ./geo-helper.js) y sirve offline.
+   sw.js — Service Worker del Laboratorio 6.3
+   Objetivo del profesor: precachear el App Shell, incluido ./geo-helper.js
    ========================================================================= */
 
-var CACHE_VERSION = 'geoconsciente-v3';
+var CACHE = 'geo-helper-v1';
+
 var APP_SHELL = [
   './',
   './index.html',
@@ -19,11 +19,11 @@ var APP_SHELL = [
   './icons/apple-touch-icon.png'
 ];
 
-/* Instalación: guarda el App Shell completo, geo-helper.js incluido. */
+/* 1) Instalación: descarga y guarda todos los archivos. */
 self.addEventListener('install', function (evento) {
   evento.waitUntil(
     caches
-      .open(CACHE_VERSION)
+      .open(CACHE)
       .then(function (cache) {
         return cache.addAll(APP_SHELL);
       })
@@ -33,7 +33,7 @@ self.addEventListener('install', function (evento) {
   );
 });
 
-/* Activación: elimina versiones anteriores del caché. */
+/* 2) Activación: elimina cachés viejos y toma el control. */
 self.addEventListener('activate', function (evento) {
   evento.waitUntil(
     caches
@@ -41,10 +41,10 @@ self.addEventListener('activate', function (evento) {
       .then(function (claves) {
         return Promise.all(
           claves.map(function (clave) {
-            if (clave !== CACHE_VERSION) {
+            if (clave !== CACHE) {
               return caches.delete(clave);
             }
-            return Promise.resolve(false);
+            return Promise.resolve();
           })
         );
       })
@@ -54,61 +54,12 @@ self.addEventListener('activate', function (evento) {
   );
 });
 
-/* Estrategia:
-   - Navegación: red primero, con respaldo en index.html cacheado.
-   - Recursos: caché primero, y se actualiza en segundo plano. */
+/* 3) Fetch: primero el caché (funciona sin conexión) y si no está, la red.
+   Nota: si publicas cambios, sube el número de CACHE para refrescar. */
 self.addEventListener('fetch', function (evento) {
-  var peticion = evento.request;
-
-  if (peticion.method !== 'GET') {
-    return;
-  }
-
-  var url;
-  try {
-    url = new URL(peticion.url);
-  } catch (error) {
-    return;
-  }
-
-  if (url.origin !== self.location.origin) {
-    return;
-  }
-
-  if (peticion.mode === 'navigate') {
-    evento.respondWith(
-      fetch(peticion)
-        .then(function (respuesta) {
-          var copia = respuesta.clone();
-          caches.open(CACHE_VERSION).then(function (cache) {
-            cache.put(peticion, copia);
-          });
-          return respuesta;
-        })
-        .catch(function () {
-          return caches.match('./index.html');
-        })
-    );
-    return;
-  }
-
   evento.respondWith(
-    caches.match(peticion).then(function (enCache) {
-      var actualizacion = fetch(peticion)
-        .then(function (respuesta) {
-          if (respuesta && respuesta.ok) {
-            var copia = respuesta.clone();
-            caches.open(CACHE_VERSION).then(function (cache) {
-              cache.put(peticion, copia);
-            });
-          }
-          return respuesta;
-        })
-        .catch(function () {
-          return enCache;
-        });
-
-      return enCache || actualizacion;
+    caches.match(evento.request).then(function (enCache) {
+      return enCache || fetch(evento.request);
     })
   );
 });
